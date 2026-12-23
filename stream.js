@@ -6,10 +6,9 @@ const { spawn } = require('child_process');
 const obsLib = require('obs-websocket-js');
 const OBSWebSocket = obsLib.OBSWebSocket || obsLib.default || obsLib;
 
-// 1. Settings (GitHub Actions ke inputs se aayengi)
 const TARGET_URL = process.env.TARGET_URL || 'https://example.com';
 const STREAM_KEY = (process.env.OKRU_KEY || '').trim();
-const DURATION_MIN = parseInt(process.env.DURATION_MIN || '10', 10);
+const DURATION_MIN = parseInt(process.env.DURATION_MIN || '5', 10);
 
 const RES_W = 1280;
 const RES_H = 720;
@@ -20,7 +19,6 @@ if (!STREAM_KEY) {
     process.exit(1);
 }
 
-// 2. OBS Ki Basic Config Files Banana
 function setupOBSConfig() {
     const obsDir = path.join(os.homedir(), '.config', 'obs-studio');
     const profileDir = path.join(obsDir, 'basic', 'profiles', 'Untitled');
@@ -31,7 +29,13 @@ function setupOBSConfig() {
     fs.mkdirSync(sceneDir, { recursive: true });
     fs.mkdirSync(wsDir, { recursive: true });
 
-    // WebSocket on karna (taake Node.js OBS ko control kar sake)
+    // Zaroori: First-run popup aur auto-config wizard band karne ke liye
+    fs.writeFileSync(path.join(obsDir, 'global.ini'),
+        `[General]\nLicenseAccepted=true\nFirstRun=true\n` +
+        `[BasicWindow]\nShowAutoConfig=false\nWarned=true\n` +
+        `[OBSWebSocket]\nServerEnabled=true\nServerPort=4455\nServerPassword=secret\n`
+    );
+
     fs.writeFileSync(path.join(wsDir, 'config.json'), JSON.stringify({
         server_enabled: true,
         server_port: 4455,
@@ -39,7 +43,6 @@ function setupOBSConfig() {
         server_password: 'secret'
     }, null, 2));
 
-    // Video settings
     fs.writeFileSync(path.join(profileDir, 'basic.ini'),
         `[General]\nName=Untitled\n` +
         `[Video]\nBaseCX=${RES_W}\nBaseCY=${RES_H}\nOutputCX=${RES_W}\nOutputCY=${RES_H}\nFPSCommon=30\n` +
@@ -47,7 +50,6 @@ function setupOBSConfig() {
         `[AdvOut]\nTrackIndex=1\nRecType=Standard\nEncoder=obs_x264\n`
     );
 
-    // Encoder settings (OBS 30+ yahan se bitrate parhta hai)
     fs.writeFileSync(path.join(profileDir, 'streamEncoder.json'), JSON.stringify({
         rate_control: 'CBR',
         bitrate: BITRATE,
@@ -56,7 +58,6 @@ function setupOBSConfig() {
         tune: 'zerolatency'
     }, null, 2));
 
-    // OK.ru RTMP Server + Key
     fs.writeFileSync(path.join(profileDir, 'service.json'), JSON.stringify({
         type: 'rtmp_custom',
         settings: {
@@ -65,7 +66,6 @@ function setupOBSConfig() {
         }
     }, null, 2));
 
-    // Scene: Screen (xshm_input) + Audio (pulse_output_capture)
     fs.writeFileSync(path.join(sceneDir, 'Untitled.json'), JSON.stringify({
         current_scene: 'MainScene',
         current_program_scene: 'MainScene',
@@ -88,24 +88,36 @@ function setupOBSConfig() {
     }, null, 2));
 }
 
-// 3. Main Flow
 async function main() {
     console.log('[1] OBS config bana rahe hain...');
     setupOBSConfig();
 
     console.log('[2] OBS start kar rahe hain...');
     const obsProcess = spawn('obs', ['--minimize-to-tray', '--disable-updater']);
-    await new Promise(r => setTimeout(r, 6000)); // OBS ko open hone ka waqt
+
+    // Real OBS logs console par dikhane ke liye
+    obsProcess.stdout.on('data', (d) => {
+        const line = d.toString().trim();
+        if (line.includes('rtmp') || line.includes('stream') || line.includes('error') || line.includes('fail') || line.includes('output')) {
+            console.log(`[OBS]: ${line}`);
+        }
+    });
+    obsProcess.stderr.on('data', (d) => {
+        const line = d.toString().trim();
+        if (line) console.log(`[OBS ERR]: ${line}`);
+    });
+
+    await new Promise(r => setTimeout(r, 6000));
 
     console.log('[3] OBS WebSocket se connect kar rahe hain...');
     const obs = new OBSWebSocket();
     await obs.connect('ws://127.0.0.1:4455', 'secret');
     await obs.call('StartStream');
-    console.log('[+] OK.ru par stream start ho gayi!');
+    console.log('[+] StartStream command bhej diya gaya.');
 
     console.log(`[4] Browser open karke URL load kar rahe hain: ${TARGET_URL}`);
     const browser = await puppeteer.launch({
-        headless: false, // Zaroori! Taake Xvfb screen par nazar aaye
+        headless: false,
         defaultViewport: { width: RES_W, height: RES_H },
         args: [
             '--no-sandbox',
@@ -120,10 +132,22 @@ async function main() {
     const page = (await browser.pages())[0];
     await page.goto(TARGET_URL, { waitUntil: 'domcontentloaded' });
 
+    // Har 10 second baad check karein ke waqai bytes OK.ru ko ja rahe hain ya nahi
+    const statusInterval = setInterval(async () => {
+        try {
+            const st = await obs.call('GetStreamStatus');
+            const mb = (st.outputBytes / (1024 * 1024)).toFixed(2);
+            console.log(`[STATS] Active: ${st.outputActive} | Reconnecting: ${st.outputReconnecting} | Sent: ${mb} MB | Skipped Frames: ${st.outputSkippedFrames}`);
+        } catch (e) {
+            console.log('[STATS ERR]:', e.message);
+        }
+    }, 10000);
+
     console.log(`[5] Ab ${DURATION_MIN} minute tak stream chalti rahegi...`);
     await new Promise(r => setTimeout(r, DURATION_MIN * 60 * 1000));
 
-    console.log('[6] Time khatam -> Stream stop aur cleanup...');
+    clearInterval(statusInterval);
+    console.log('[6] Time khatam -> Stream stop...');
     await obs.call('StopStream').catch(() => {});
     await browser.close().catch(() => {});
     obsProcess.kill('SIGKILL');
