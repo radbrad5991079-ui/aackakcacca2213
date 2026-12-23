@@ -35,24 +35,28 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb openbox pulseaudio obs-studio curl gpg
+          sudo apt-get install -y xvfb openbox pulseaudio obs-studio curl wireguard wireguard-tools resolvconf
           npm install
 
-      - name: Connect Cloudflare WARP Proxy
-        continue-on-error: true
+      - name: Connect WireGuard VPN
+        env:
+          WG_CONFIG: ${{ secrets.WG_CONFIG }}
         run: |
-          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
-          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
-          sudo apt-get update && sudo apt-get install -y cloudflare-warp
-          warp-cli --accept-tos registration new || true
-          warp-cli --accept-tos mode proxy || true
-          warp-cli --accept-tos proxy port 40000 || true
-          warp-cli --accept-tos connect || true
-          sleep 5
-          echo "[+] WARP Status:"
-          warp-cli --accept-tos status || true
-          echo "[+] Test IP via WARP:"
-          curl -s --socks5-hostname 127.0.0.1:40000 https://ipinfo.io/ip || echo "WARP proxy not responding"
+          if [ -z "$WG_CONFIG" ]; then
+            echo "[!] Error: WG_CONFIG secret empty hai!"
+            exit 1
+          fi
+          echo "$WG_CONFIG" | sudo tee /etc/wireguard/wg0.conf > /dev/null
+          sudo chmod 600 /etc/wireguard/wg0.conf
+          echo "[+] Before VPN IP:"
+          curl -s https://ipinfo.io/ip || true
+          sudo wg-quick up wg0
+          sleep 3
+          echo "[+] WireGuard Status:"
+          sudo wg show
+          echo "[+] After VPN IP:"
+          curl -s https://ipinfo.io/ip || true
+          
 
       - name: Start Virtual Screen, Audio & Stream
         env:
