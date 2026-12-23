@@ -157,8 +157,7 @@ async function main() {
             '--kiosk',
             '--start-fullscreen',
             '--autoplay-policy=no-user-gesture-required',
-            `--window-size=${RES_W},${RES_H}`,
-            '--proxy-server=socks5://127.0.0.1:40000'
+          `--window-size=${RES_W},${RES_H}`
         ]
     });
 
