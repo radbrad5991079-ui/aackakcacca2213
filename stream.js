@@ -113,9 +113,23 @@ async function main() {
 
     await new Promise(r => setTimeout(r, 6000));
 
-    console.log('[3] OBS WebSocket se connect kar rahe hain...');
+   console.log('[3] OBS WebSocket se connect kar rahe hain...');
     const obs = new OBSWebSocket();
-    await obs.connect('ws://127.0.0.1:4455', 'secret');
+    let obsConnected = false;
+    for (let i = 1; i <= 12; i++) {
+        try {
+            await obs.connect('ws://127.0.0.1:4455', 'secret');
+            obsConnected = true;
+            console.log(`[+] OBS WebSocket connected (attempt ${i})!`);
+            break;
+        } catch (e) {
+            console.log(`[...] OBS ready nahi (${i}/12), 2s wait...`);
+            await new Promise(r => setTimeout(r, 2000));
+        }
+    }
+    if (!obsConnected) {
+        throw new Error('OBS WebSocket 24s baad bhi start nahi hua.');
+    }
 
     const svc = await obs.call('GetStreamServiceSettings');
     console.log('[OBS SERVICE]:', svc.streamServiceType, svc.streamServiceSettings.server);
