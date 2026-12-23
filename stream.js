@@ -46,8 +46,8 @@ function setupOBSConfig() {
     fs.writeFileSync(path.join(profileDir, 'basic.ini'),
         `[General]\nName=Untitled\n` +
         `[Video]\nBaseCX=${RES_W}\nBaseCY=${RES_H}\nOutputCX=${RES_W}\nOutputCY=${RES_H}\nFPSCommon=30\n` +
-        `[Output]\nMode=Advanced\n` +
-        `[AdvOut]\nTrackIndex=1\nRecType=Standard\nEncoder=obs_x264\n`
+        `[Output]\nMode=Advanced\nReconnect=true\nRetryDelay=3\nMaxRetries=10\n` +
+        `[AdvOut]\nTrackIndex=1\nRecType=Standard\nEncoder=obs_x264\nStreamEncoder=obs_x264\n`
     );
 
     fs.writeFileSync(path.join(profileDir, 'streamEncoder.json'), JSON.stringify({
@@ -93,14 +93,18 @@ async function main() {
     setupOBSConfig();
 
     console.log('[2] OBS start kar rahe hain...');
-    const obsProcess = spawn('obs', ['--minimize-to-tray', '--disable-updater']);
+    const obsProcess = spawn('obs', [
+        '--profile', 'Untitled',
+        '--collection', 'Untitled',
+        '--startstreaming',
+        '--minimize-to-tray',
+        '--disable-updater'
+    ]);
 
     // Real OBS logs console par dikhane ke liye
     obsProcess.stdout.on('data', (d) => {
         const line = d.toString().trim();
-        if (line.includes('rtmp') || line.includes('stream') || line.includes('error') || line.includes('fail') || line.includes('output')) {
-            console.log(`[OBS]: ${line}`);
-        }
+        if (line) console.log(`[OBS]: ${line}`);
     });
     obsProcess.stderr.on('data', (d) => {
         const line = d.toString().trim();
@@ -112,8 +116,16 @@ async function main() {
     console.log('[3] OBS WebSocket se connect kar rahe hain...');
     const obs = new OBSWebSocket();
     await obs.connect('ws://127.0.0.1:4455', 'secret');
-    await obs.call('StartStream');
-    console.log('[+] StartStream command bhej diya gaya.');
+
+    const svc = await obs.call('GetStreamServiceSettings');
+    console.log('[OBS SERVICE]:', svc.streamServiceType, svc.streamServiceSettings.server);
+
+    try {
+        await obs.call('StartStream');
+        console.log('[+] StartStream command bhej diya gaya.');
+    } catch (e) {
+        console.log('[!] StartStream error:', e.message);
+    }
 
     console.log(`[4] Browser open karke URL load kar rahe hain: ${TARGET_URL}`);
     const browser = await puppeteer.launch({
