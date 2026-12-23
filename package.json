@@ -1,0 +1,12 @@
+{
+  "name": "aackakcacca2213",
+  "version": "1.0.0",
+  "main": "stream.js",
+  "scripts": {
+    "start": "node stream.js"
+  },
+  "dependencies": {
+    "puppeteer": "^22.0.0",
+    "obs-websocket-js": "^5.0.3"
+  }
+}
