@@ -99,7 +99,13 @@ async function main() {
         '--startstreaming',
         '--minimize-to-tray',
         '--disable-updater'
-    ]);
+    ], {
+        env: {
+            ...process.env,
+            QT_QPA_PLATFORM: 'xcb',
+            DBUS_SESSION_BUS_ADDRESS: ''
+        }
+    });
 
     // Real OBS logs console par dikhane ke liye
     obsProcess.stdout.on('data', (d) => {
