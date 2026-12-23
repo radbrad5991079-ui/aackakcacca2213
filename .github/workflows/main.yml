@@ -1,0 +1,54 @@
+name: Simple OK.ru Stream
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'Website / Video URL jo dikhani hai'
+        required: true
+        type: string
+        default: 'https://example.com'
+      okru_key:
+        description: 'OK.ru Stream Key'
+        required: true
+        type: string
+      duration_min:
+        description: 'Kitne minute stream chalani hai'
+        required: true
+        type: string
+        default: '5'
+
+jobs:
+  stream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox pulseaudio obs-studio
+          npm install
+
+      - name: Start Virtual Screen, Audio & Stream
+        env:
+          TARGET_URL: ${{ github.event.inputs.target_url }}
+          OKRU_KEY: ${{ github.event.inputs.okru_key }}
+          DURATION_MIN: ${{ github.event.inputs.duration_min }}
+        run: |
+          # Virtual Audio setup
+          pulseaudio -D --exit-idle-time=-1
+          pacmd load-module module-virtual-sink sink_name=v1
+          pacmd set-default-sink v1
+          pacmd set-default-source v1.monitor
+
+          # Virtual Screen (1280x720) + Openbox + Node.js
+          xvfb-run -s "-screen 0 1280x720x24 -ac" bash -c "openbox & sleep 2 && node stream.js"
