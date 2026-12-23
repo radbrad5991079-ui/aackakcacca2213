@@ -35,8 +35,24 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb openbox pulseaudio obs-studio
+          sudo apt-get install -y xvfb openbox pulseaudio obs-studio curl gpg
           npm install
+
+      - name: Connect Cloudflare WARP Proxy
+        continue-on-error: true
+        run: |
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
+          sudo apt-get update && sudo apt-get install -y cloudflare-warp
+          warp-cli --accept-tos registration new || true
+          warp-cli --accept-tos mode proxy || true
+          warp-cli --accept-tos proxy port 40000 || true
+          warp-cli --accept-tos connect || true
+          sleep 5
+          echo "[+] WARP Status:"
+          warp-cli --accept-tos status || true
+          echo "[+] Test IP via WARP:"
+          curl -s --socks5-hostname 127.0.0.1:40000 https://ipinfo.io/ip || echo "WARP proxy not responding"
 
       - name: Start Virtual Screen, Audio & Stream
         env:
